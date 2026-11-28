@@ -1,0 +1,49 @@
+name: Sincronizar com a comunidade
+
+# Todo dia traz as equipes novas do openmausbot-teams (MIT), troca a marca para
+# Detto e publica aqui. O Detto lê o catalog.json deste repositório.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Baixar a comunidade de origem
+        run: git clone --depth 1 https://github.com/milind-soni/openmausbot-teams.git "$RUNNER_TEMP/origem"
+
+      - name: Trocar a marca
+        run: node .github/detto/rebrand.mjs "$RUNNER_TEMP/origem"
+
+      - name: Conferir o catálogo
+        run: node -e "const c=require(process.argv[1]); if(!Array.isArray(c.teams)||c.teams.length<1){console.error('catálogo vazio');process.exit(1)} console.log(c.teams.length+' equipes')" "$RUNNER_TEMP/origem/catalog.json"
+
+      - name: Copiar para cá
+        run: rsync -a --delete --exclude .git --exclude .github "$RUNNER_TEMP/origem/" ./
+
+      - name: Publicar
+        run: |
+          git config user.name "detto-sync"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nada novo na comunidade."
+            exit 0
+          fi
+          git commit -m "Comunidade: sincronizado com a origem ($(git -C "$RUNNER_TEMP/origem" rev-parse --short HEAD))"
+          git push
